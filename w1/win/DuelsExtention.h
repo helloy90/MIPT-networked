@@ -7,7 +7,7 @@
 #include "NumberGenerator.h"
 
 
-class DuelsExtention
+class DuelsExtension
 {
 public:
 	struct DuelInfo
@@ -21,10 +21,10 @@ public:
 	};
 
 public:
-	DuelsExtention();
+	DuelsExtension();
 
-	DuelsExtention(const DuelsExtention&) = delete;
-	DuelsExtention& operator=(const DuelsExtention&) = delete;
+	DuelsExtension(const DuelsExtension&) = delete;
+	DuelsExtension& operator=(const DuelsExtension&) = delete;
 
 	std::tuple<std::string, uint32_t, uint32_t> initiateDuel(uint32_t client_port);
 	bool isAnswerCorrect(uint32_t client_port, int32_t client_answer);
