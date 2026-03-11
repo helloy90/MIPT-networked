@@ -1,9 +1,9 @@
 #include "Server.h"
 
-#include <iostream>
-
 #include "ConnectionCheckMsg.h"
 #include "DisplayLog.h"
+
+
 
 static const std::unordered_map<std::string, Server::RequestType> simpleRequests = {
 	{"/___autoconnect", Server::RequestType::Connect},
@@ -28,43 +28,19 @@ static __forceinline std::string cutFirstWordStr(const std::string& string)
 	return (index != std::string::npos) ? string.substr(index + 1) : "";
 }
 
-static uint32_t parsePort(const std::string& receiver_port)
-{
-	uint32_t port = 0;
-	try
-	{
-		port = std::stoul(receiver_port);
-	}
-	catch (...)
-	{
-		std::cout << Log::msg(Log::Type::Error) << "Invalid port in direct message." << std::endl;
-		return 0;
-	}
-
-	if (port == 0 || port > 65536)
-	{
-		std::cout << Log::msg(Log::Type::Error) << "Port is out of possible range." << std::endl;
-		return 0;
-	}
-
-	if (std::to_string(port).size() != receiver_port.size())
-	{
-		std::cout << Log::msg(Log::Type::Error) << "Port contains incorrect characters, only digits are possible."
-				  << std::endl;
-		return 0;
-	}
-
-	return port;
-}
-
 Server::Server()
 	: fd(-1)
 	, valid(false)
 {
+	Logger::get().init(Logger::InitInfo{
+		.useCout = true,
+		.useOstream = true,
+	});
+
 	wsa = std::make_unique<WSA>();
 	if (!wsa->is_initialized())
 	{
-		std::cout << Log::msg(Log::Type::Error) << "Failed to initialize WSA\n";
+		Logger::get().log(LogType::Error, "Failed to initialize WSA\n");
 		return;
 	}
 
@@ -73,11 +49,11 @@ Server::Server()
 	fd = create_server(PORT);
 	if (fd == -1)
 	{
-		std::cout << "Failed to create a socket\n";
+		Logger::get().log(LogType::Error, "Failed to create a socket\n");
 		return;
 	}
 
-	std::cout << "ChatServer - Listening!\n";
+	Logger::get().log(LogType::None, "ChatServer - Listening!\n");
 
 	valid = true;
 }
@@ -135,7 +111,7 @@ void Server::processRequest(const ClientInfo& client, const std::string& request
 		case RequestType::Connect:
 			if (!clientInfos.contains(client.port))
 			{
-				std::cout << "Client with address " << client.getAddress() << " connected." << std::endl;
+				Logger::get().log(LogType::Info, "Client with address ", client.getAddress(), " connected.");
 			}
 			clientInfos[client.port] = client;
 			break;
@@ -158,12 +134,12 @@ void Server::processRequest(const ClientInfo& client, const std::string& request
 			clientInfos[client.port].lastCheck = Clock::now();
 			break;
 		case RequestType::Disconnect:
-			std::cout << clientInfos[client.port].getAddress() << " has disconnected." << std::endl;
+			Logger::get().log(LogType::Info, clientInfos[client.port].getAddress(), " has disconnected.");
 			disconnectClient(client.port);
 			break;
 		case RequestType::None:
 		default:
-			std::cout << "<" << clientInfos[client.port].getAddress() << "> " << request_buffer << std::endl;
+			Logger::get().log(LogType::None, "<", clientInfos[client.port].getAddress(), "> ", request_buffer);
 			break;
 	}
 }
@@ -187,8 +163,7 @@ Server::RequestType Server::getRequestTypeFromBuffer(const std::string& request_
 	}
 	if (request_buffer.starts_with('/'))
 	{
-		std::cout << Log::msg(Log::Type::Warning) << "Unknown command encountered. Treaеing it as regular message."
-				  << std::endl;
+		Logger::get().log(LogType::Warning, "Unknown command encountered. Treating it as regular message.");
 	}
 	return RequestType::None;
 }
@@ -218,7 +193,7 @@ void Server::checkConnections()
 	{
 		if (now - client.lastCheck > timeBeforeDisconnect)
 		{
-			std::cout << client.getAddress() << " has disconnected (timeout)." << std::endl;
+			Logger::get().log(LogType::Info, client.getAddress(), " has disconnected (timeout).");
 
 			portsTodisconnect.emplace_back(port);
 		}
@@ -252,14 +227,13 @@ void Server::sendDirectMessage(const std::string& message, const std::string& re
 
 	if (port == exclude_port)
 	{
-		std::cout << Log::msg(Log::Type::Warning)
-				  << "Sending message to self is prohibited, so no action will be taken." << std::endl;
+		Logger::get().log(LogType::Warning, "Sending message to self is prohibited, so no action will be taken.");
 		return;
 	}
 
 	if (!clientInfos.contains(port))
 	{
-		static const std::string errorString = Log::msg(Log::Type::Error) + "No user is connected to this port.";
+		static const std::string errorString = "No user is connected to this port.";
 		sendToSocket(errorString, clientInfos[exclude_port].socketInfo);
 		return;
 	}
@@ -298,20 +272,49 @@ void Server::processDuelAnswer(uint32_t client_port, const std::string& client_a
 	}
 	catch (...)
 	{
-		std::cout << Log::msg(Log::Type::Error) << "Unvalid answer message in duel." << std::endl;
+		Logger::get().log(
+			LogType::Error, "Invalid answer message in duel from ", clientInfos[client_port].getAddress(), ".");
 		return;
 	}
 
 	if (std::to_string(answer).size() != client_answer.size())
 	{
-		std::cout << Log::msg(Log::Type::Error)
-				  << "Answer message contains incorrect characters, only digits are possible." << std::endl;
+		Logger::get().log(LogType::Error, "Answer from ", clientInfos[client_port].getAddress(),
+			" contains incorrect characters, only digits are possible.");
 		return;
 	}
 
 	if (duelsExtension.isAnswerCorrect(client_port, answer))
 	{
-		static const std::string winner = " is the winner!";
-		broadcastMessage(std::to_string(client_port) + winner, 0);
+		static const std::string winnerMsg = std::to_string(client_port) + " is the winner!";
+		broadcastMessage(winnerMsg, 0);
 	}
+}
+
+uint32_t Server::parsePort(const std::string& receiver_port)
+{
+	uint32_t port = 0;
+	try
+	{
+		port = std::stoul(receiver_port);
+	}
+	catch (...)
+	{
+		Logger::get().log(LogType::Error, "Invalid port in direct message.");
+		return 0;
+	}
+
+	if (port == 0 || port > 65536)
+	{
+		Logger::get().log(LogType::Error, "Port is out of possible range.");
+		return 0;
+	}
+
+	if (std::to_string(port).size() != receiver_port.size())
+	{
+		Logger::get().log(LogType::Error, "Port contains incorrect characters, only digits are possible.");
+		return 0;
+	}
+
+	return port;
 }

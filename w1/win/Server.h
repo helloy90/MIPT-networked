@@ -8,9 +8,8 @@
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <ws2tcpip.h>
 
-#include "DuelsExtention.h"
+#include "DuelsExtension.h"
 #include "socket_tools.h"
-
 
 class Server
 {
@@ -66,6 +65,7 @@ private:
 
 	void disconnectClient(uint32_t client_port);
 
+	uint32_t parsePort(const std::string& receiver_port);
 private:
 	int fd;
 	std::unique_ptr<WSA> wsa = nullptr;

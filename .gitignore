@@ -3,7 +3,7 @@
 
 .cache
 **/build
-
+*.log
 ### C++ ###
 # Prerequisites
 *.d
