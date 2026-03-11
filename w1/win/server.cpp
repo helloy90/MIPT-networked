@@ -1,9 +1,9 @@
 #include "Server.h"
 
-#include <iostream>
-
 #include "ConnectionCheckMsg.h"
 #include "DisplayLog.h"
+
+
 
 static const std::unordered_map<std::string, Server::RequestType> simpleRequests = {
 	{"/___autoconnect", Server::RequestType::Connect},
@@ -32,10 +32,15 @@ Server::Server()
 	: fd(-1)
 	, valid(false)
 {
+	Logger::get().init(Logger::InitInfo{
+		.useCout = true,
+		.useOstream = true,
+	});
+
 	wsa = std::make_unique<WSA>();
 	if (!wsa->is_initialized())
 	{
-		std::cout << Log::msg(Log::Type::Error) << "Failed to initialize WSA\n";
+		Logger::get().log(LogType::Error, "Failed to initialize WSA\n");
 		return;
 	}
 
@@ -44,11 +49,11 @@ Server::Server()
 	fd = create_server(PORT);
 	if (fd == -1)
 	{
-		std::cout << "Failed to create a socket\n";
+		Logger::get().log(LogType::Error, "Failed to create a socket\n");
 		return;
 	}
 
-	std::cout << "ChatServer - Listening!\n";
+	Logger::get().log(LogType::None, "ChatServer - Listening!\n");
 
 	valid = true;
 }
@@ -77,18 +82,16 @@ void Server::run()
 
 			if (num_bytes > 0)
 			{
-				uint32_t clientPort = ntohs(socketInfo.sin_port);
-
 				auto now = Clock::now();
 				ClientInfo client = {
 					.socketInfo = socketInfo,
 					.ip = inet_ntoa(socketInfo.sin_addr),
-					.port = clientPort,
+					.port = ntohs(socketInfo.sin_port),
 					.lastCheck = now,
 				};
 
 				std::string requestBuffer = buffer;
-				processRequest(client, requestBuffer, clientPort);
+				processRequest(client, requestBuffer);
 			}
 		}
 
@@ -97,7 +100,7 @@ void Server::run()
 	}
 }
 
-void Server::processRequest(const ClientInfo& client, const std::string& request_buffer, uint32_t client_port)
+void Server::processRequest(const ClientInfo& client, const std::string& request_buffer)
 {
 	Server::RequestType type = getRequestTypeFromBuffer(request_buffer);
 	std::string truncatedMessage = "";
@@ -106,38 +109,37 @@ void Server::processRequest(const ClientInfo& client, const std::string& request
 	switch (type)
 	{
 		case RequestType::Connect:
-			if (!clientInfos.contains(client_port))
+			if (!clientInfos.contains(client.port))
 			{
-				std::cout << "Client with address " << client.getAddress() << " connected." << std::endl;
+				Logger::get().log(LogType::Info, "Client with address ", client.getAddress(), " connected.");
 			}
-			clientInfos[client_port] = client;
+			clientInfos[client.port] = client;
 			break;
 		case RequestType::Broadcast:
-			broadcast(cutFirstWordStr(request_buffer), client_port);
+			broadcastMessage(cutFirstWordStr(request_buffer), client.port);
 			break;
 		case RequestType::DirectMessage:
 			truncatedMessage = cutFirstWordStr(request_buffer);
 			port = truncatedMessage.substr(0, truncatedMessage.find_first_of(" \t"));
-			directMessage(cutFirstWordStr(truncatedMessage), port, client_port);
+			sendDirectMessage(cutFirstWordStr(truncatedMessage), port, client.port);
 			break;
 		case RequestType::DuelStart:
-			processDuelStart(client_port);
+			processDuelStart(client.port);
 			break;
 		case RequestType::DuelAnswer:
 			truncatedMessage = cutFirstWordStr(request_buffer);
-			processDuelAnswer(client_port, truncatedMessage.substr(0, truncatedMessage.find_first_of(" \t")));
+			processDuelAnswer(client.port, truncatedMessage.substr(0, truncatedMessage.find_first_of(" \t")));
 			break;
 		case RequestType::ConnectionCheck:
-			clientInfos[client_port].lastCheck = Clock::now();
+			clientInfos[client.port].lastCheck = Clock::now();
 			break;
 		case RequestType::Disconnect:
-			std::cout << clientInfos[client_port].getAddress() << " has disconnected." << std::endl;
-			duelsExtention.terminateDuel(client_port, false);
-			clientInfos.erase(client_port);
+			Logger::get().log(LogType::Info, clientInfos[client.port].getAddress(), " has disconnected.");
+			disconnectClient(client.port);
 			break;
 		case RequestType::None:
 		default:
-			std::cout << "<" << clientInfos[client_port].getAddress() << "> " << request_buffer << std::endl;
+			Logger::get().log(LogType::None, "<", clientInfos[client.port].getAddress(), "> ", request_buffer);
 			break;
 	}
 }
@@ -161,8 +163,7 @@ Server::RequestType Server::getRequestTypeFromBuffer(const std::string& request_
 	}
 	if (request_buffer.starts_with('/'))
 	{
-		std::cout << Log::msg(Log::Type::Warning) << "Unknown command encountered. Treaing it as regular message."
-				  << std::endl;
+		Logger::get().log(LogType::Warning, "Unknown command encountered. Treating it as regular message.");
 	}
 	return RequestType::None;
 }
@@ -177,7 +178,7 @@ void Server::sendConnectionChecks()
 
 	for (const auto& [port, client] : clientInfos)
 	{
-		sendMessage(ConnectionCheck::checkMsg, client.socketInfo);
+		sendToSocket(ConnectionCheck::checkMsg, client.socketInfo);
 	}
 
 	lastGlobalCheck = now;
@@ -192,7 +193,7 @@ void Server::checkConnections()
 	{
 		if (now - client.lastCheck > timeBeforeDisconnect)
 		{
-			std::cout << client.getAddress() << " has disconnected (timeout)." << std::endl;
+			Logger::get().log(LogType::Info, client.getAddress(), " has disconnected (timeout).");
 
 			portsTodisconnect.emplace_back(port);
 		}
@@ -200,78 +201,65 @@ void Server::checkConnections()
 
 	for (const uint32_t port : portsTodisconnect)
 	{
-		duelsExtention.terminateDuel(port, false);
-		clientInfos.erase(port);
+		disconnectClient(port);
 	}
 }
 
-void Server::broadcast(const std::string& message, uint32_t exclude_port)
+void Server::broadcastMessage(const std::string& message, uint32_t exclude_port)
 {
 	for (const auto& [port, client] : clientInfos)
 	{
 		if (port != exclude_port)
 		{
-			sendMessage(message, client.socketInfo);
+			sendToSocket(message, client.socketInfo);
 		}
 	}
 }
 
-void Server::directMessage(const std::string& message, const std::string& receiver_port, uint32_t exclude_port)
+void Server::sendDirectMessage(const std::string& message, const std::string& receiver_port, uint32_t exclude_port)
 {
-	uint32_t port = 0;
-	try
-	{
-		port = std::stoul(receiver_port);
-	}
-	catch (...)
-	{
-		std::cout << Log::msg(Log::Type::Error) << "Unvalid port in direct message." << std::endl;
-		return;
-	}
+	uint32_t port = parsePort(receiver_port);
 
-	if (port == 0 || port > 65536)
+	if (port == 0)
 	{
-		std::cout << Log::msg(Log::Type::Error) << "Port is out of possible range." << std::endl;
-		return;
-	}
-
-	if (std::to_string(port).size() != receiver_port.size())
-	{
-		std::cout << Log::msg(Log::Type::Error) << "Port contains incorrect characters, only digits are possible."
-				  << std::endl;
 		return;
 	}
 
 	if (port == exclude_port)
 	{
-		std::cout << Log::msg(Log::Type::Warning)
-				  << "Sending message to self is prohibited, so no action will be taken." << std::endl;
+		Logger::get().log(LogType::Warning, "Sending message to self is prohibited, so no action will be taken.");
 		return;
 	}
 
 	if (!clientInfos.contains(port))
 	{
-		static const std::string errorString = Log::msg(Log::Type::Error) + "No user is connected to this port.";
-		sendMessage(errorString, clientInfos[exclude_port].socketInfo);
+		static const std::string errorString = "No user is connected to this port.";
+		sendToSocket(errorString, clientInfos[exclude_port].socketInfo);
 		return;
 	}
 
-	sendMessage(message, clientInfos[port].socketInfo);
+	sendToSocket(message, clientInfos[port].socketInfo);
 }
 
-void Server::sendMessage(const std::string& message, const sockaddr_in& address_info)
+void Server::sendToSocket(const std::string& message, const sockaddr_in& address_info)
 {
 	sendto((SOCKET)fd, message.c_str(), static_cast<int>(message.size()), 0, (sockaddr*)&address_info,
 		sizeof(address_info));
 }
 
+void Server::disconnectClient(uint32_t client_port)
+{
+	duelsExtension.terminateDuel(client_port, false);
+	clientInfos.erase(client_port);
+}
+
 void Server::processDuelStart(uint32_t client_port)
 {
-	auto [equation, firstPlayerPort, secondPlayerPort] = duelsExtention.initiateDuel(client_port);
+	auto [equation, firstPlayerPort, secondPlayerPort] = duelsExtension.initiateDuel(client_port);
 	if (equation != "")
 	{
-		sendMessage(equation, clientInfos[firstPlayerPort].socketInfo);
-		sendMessage(equation, clientInfos[secondPlayerPort].socketInfo);
+		sendToSocket(equation, clientInfos[firstPlayerPort].socketInfo);
+		sendToSocket(equation, clientInfos[secondPlayerPort].socketInfo);
 	}
 }
 
@@ -284,20 +272,49 @@ void Server::processDuelAnswer(uint32_t client_port, const std::string& client_a
 	}
 	catch (...)
 	{
-		std::cout << Log::msg(Log::Type::Error) << "Unvalid answer message in duel." << std::endl;
+		Logger::get().log(
+			LogType::Error, "Invalid answer message in duel from ", clientInfos[client_port].getAddress(), ".");
 		return;
 	}
 
 	if (std::to_string(answer).size() != client_answer.size())
 	{
-		std::cout << Log::msg(Log::Type::Error)
-				  << "Answer message contains incorrect characters, only digits are possible." << std::endl;
+		Logger::get().log(LogType::Error, "Answer from ", clientInfos[client_port].getAddress(),
+			" contains incorrect characters, only digits are possible.");
 		return;
 	}
 
-	if (duelsExtention.isAnswerCorrect(client_port, answer))
+	if (duelsExtension.isAnswerCorrect(client_port, answer))
 	{
-		static const std::string winner = " is the winner!";
-		broadcast(std::to_string(client_port) + winner, 0);
+		static const std::string winnerMsg = std::to_string(client_port) + " is the winner!";
+		broadcastMessage(winnerMsg, 0);
 	}
+}
+
+uint32_t Server::parsePort(const std::string& receiver_port)
+{
+	uint32_t port = 0;
+	try
+	{
+		port = std::stoul(receiver_port);
+	}
+	catch (...)
+	{
+		Logger::get().log(LogType::Error, "Invalid port in direct message.");
+		return 0;
+	}
+
+	if (port == 0 || port > 65536)
+	{
+		Logger::get().log(LogType::Error, "Port is out of possible range.");
+		return 0;
+	}
+
+	if (std::to_string(port).size() != receiver_port.size())
+	{
+		Logger::get().log(LogType::Error, "Port contains incorrect characters, only digits are possible.");
+		return 0;
+	}
+
+	return port;
 }

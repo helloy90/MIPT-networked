@@ -1,21 +1,18 @@
-#include "DuelsExtention.h"
-
-#include <iostream>
+#include "DuelsExtension.h"
 
 #include "DisplayLog.h"
 
 
-DuelsExtention::DuelsExtention()
+DuelsExtension::DuelsExtension()
 	: generator(0, 100)
 {
 }
 
-std::tuple<std::string, uint32_t, uint32_t> DuelsExtention::initiateDuel(uint32_t client_port)
+std::tuple<std::string, uint32_t, uint32_t> DuelsExtension::initiateDuel(uint32_t client_port)
 {
 	if (awaitingDuel.hasPlayer(client_port))
 	{
-		std::cout << Log::msg(Log::Type::Info) << "Player with port " << client_port << " is already awaiting duel."
-				  << std::endl;
+		Logger::get().log(LogType::Info, "Player with port ", client_port, " is already awaiting duel.");
 		return {"", 0, 0};
 	}
 
@@ -49,7 +46,7 @@ std::tuple<std::string, uint32_t, uint32_t> DuelsExtention::initiateDuel(uint32_
 	return {"", 0, 0};
 }
 
-bool DuelsExtention::isAnswerCorrect(uint32_t client_port, int32_t client_answer)
+bool DuelsExtension::isAnswerCorrect(uint32_t client_port, int32_t client_answer)
 {
 	if (!duels.contains(client_port))
 	{
@@ -65,7 +62,7 @@ bool DuelsExtention::isAnswerCorrect(uint32_t client_port, int32_t client_answer
 	return false;
 }
 
-void DuelsExtention::terminateDuel(uint32_t client_port, bool after_win)
+void DuelsExtension::terminateDuel(uint32_t client_port, bool after_win)
 {
 	if (!duels.contains(client_port))
 	{
@@ -76,15 +73,15 @@ void DuelsExtention::terminateDuel(uint32_t client_port, bool after_win)
 
 	if (!after_win)
 	{
-		std::cout << Log::msg(Log::Type::Info) << "Duel between " << currentDuel.firstPlayerPort << " and "
-				  << currentDuel.secondPlayerPort << " is cancelled." << std::endl;
+		Logger::get().log(LogType::Info, "Duel between ", currentDuel.firstPlayerPort, " and ",
+			currentDuel.secondPlayerPort, " is cancelled.");
 	}
 
 	duels.erase(currentDuel.firstPlayerPort);
 	duels.erase(currentDuel.secondPlayerPort);
 }
 
-std::pair<std::string, int32_t> DuelsExtention::generateEquation()
+std::pair<std::string, int32_t> DuelsExtension::generateEquation()
 {
 	static const std::vector<std::string> signs = {"+", "-"};
 
@@ -112,16 +109,14 @@ std::pair<std::string, int32_t> DuelsExtention::generateEquation()
 				answer -= number;
 				break;
 			default:
-				std::cout << Log::msg(Log::Type::Error)
-						  << "Something went wrong when constructing equation. (sign index out of range)" << std::endl;
+				Logger::get().log(
+					LogType::Error, "Something went wrong when constructing equation. (sign index out of range)");
 				break;
 		}
 	}
 
 	equation += " = ?";
-
-	std::cout << Log::msg(Log::Type::Info) << "generated equation " << equation << " with answer " << answer
-			  << std::endl;
+	Logger::get().log(LogType::Info, "generated equation ", equation, " with answer ", answer);
 
 	return std::make_pair(equation, answer);
 }

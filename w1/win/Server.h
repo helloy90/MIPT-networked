@@ -8,9 +8,8 @@
 #define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <ws2tcpip.h>
 
-#include "DuelsExtention.h"
+#include "DuelsExtension.h"
 #include "socket_tools.h"
-
 
 class Server
 {
@@ -51,19 +50,22 @@ public:
 	void run();
 
 private:
-	void processRequest(const ClientInfo& client, const std::string& request_buffer, uint32_t client_port);
+	void processRequest(const ClientInfo& client, const std::string& request_buffer);
 	RequestType getRequestTypeFromBuffer(const std::string& request_buffer);
 
 	void sendConnectionChecks();
 	void checkConnections();
 
-	void broadcast(const std::string& message, uint32_t exclude_port); // exclude_port == 0 -> send to everyone
-	void directMessage(const std::string& message, const std::string& receiver_port, uint32_t exclude_port);
-	void sendMessage(const std::string& message, const sockaddr_in& address_info);
+	void broadcastMessage(const std::string& message, uint32_t exclude_port); // exclude_port == 0 -> send to everyone
+	void sendDirectMessage(const std::string& message, const std::string& receiver_port, uint32_t exclude_port);
+	void sendToSocket(const std::string& message, const sockaddr_in& address_info);
 
 	void processDuelStart(uint32_t client_port);
 	void processDuelAnswer(uint32_t client_port, const std::string& client_answer);
 
+	void disconnectClient(uint32_t client_port);
+
+	uint32_t parsePort(const std::string& receiver_port);
 private:
 	int fd;
 	std::unique_ptr<WSA> wsa = nullptr;
@@ -71,5 +73,5 @@ private:
 	std::unordered_map<uint32_t, ClientInfo> clientInfos;
 	bool valid;
 
-	DuelsExtention duelsExtention;
+	DuelsExtension duelsExtension;
 };
